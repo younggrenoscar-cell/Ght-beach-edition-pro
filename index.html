@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>GHT: Grand Heist Toot</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Arial Black', sans-serif; }
+        
+        /* HUD */
+        #stats { position: absolute; top: 20px; right: 20px; color: #f1c40f; font-size: 28px; text-align: right; text-shadow: 2px 2px #000; pointer-events: none; }
+        
+        /* IMPROVED MINIMAP */
+        #minimap {
+            position: absolute; bottom: 20px; left: 20px;
+            width: 160px; height: 160px;
+            border: 4px solid #fff; border-radius: 12px;
+            background: rgba(44, 62, 80, 0.9); overflow: hidden;
+        }
+        #mm-canvas { width: 100%; height: 100%; }
+
+        /* WEAPON WHEEL */
+        #weapon-slots {
+            position: absolute; top: 20px; left: 20px;
+            display: flex; gap: 8px;
+        }
+        .slot {
+            width: 70px; height: 70px; background: rgba(0,0,0,0.8);
+            border: 3px solid #444; color: #fff; border-radius: 8px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 10px;
+        }
+        .active { border-color: #f1c40f; background: rgba(241, 196, 15, 0.2); }
+
+        #exit-btn { 
+            position: absolute; bottom: 40px; right: 40px; 
+            width: 80px; height: 80px; background: #c0392b; 
+            color: white; border: 3px solid #fff; border-radius: 50%; 
+            font-weight: bold; cursor: pointer; display: none;
+            align-items: center; justify-content: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="weapon-slots">
+        <div id="s1" class="slot active"><b>[1]</b><br>UNARMED</div>
+        <div id="s2" class="slot"><b>[2]</b><br>PISTOL</div>
+        <div id="s3" class="slot"><b>[3]</b><br>SMG</div>
+    </div>
+    <div id="stats">$0240500<br>★★☆☆☆</div>
+    <div id="minimap"><canvas id="mm-canvas"></canvas></div>
+    <div id="exit-btn">EXIT</div>
+
+    <script type="module">
+        import * as THREE from 'https://cdn.skypack.dev/three@0.136.0';
+        import { PointerLockControls } from 'https://cdn.skypack.dev/three@0.136.0/examples/jsm/controls/PointerLockControls.js';
+
+        // --- ENGINE SETUP ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.2));
+        const sun = new THREE.DirectionalLight(0xffffff, 0.8);
+        sun.position.set(50, 50, 50);
+        scene.add(sun);
+
+        // --- CITY WORLD ---
+        const MAP_SIZE = 500;
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE), new THREE.MeshPhongMaterial({color: 0x2c3e50}));
+        ground.rotation.x = -Math.PI / 2;
+        scene.add(ground);
+
+        // City Buildings
+        const buildings = [];
+        for(let i=0; i<60; i++) {
+            const h = 10 + Math.random() * 40;
+            const b = new THREE.Mesh(new THREE.BoxGeometry(15, h, 15), new THREE.MeshPhongMaterial({color: 0x7f8c8d}));
+            b.position.set(Math.random() * 400 - 200, h/2, Math.random() * 400 - 200);
+            if(b.position.length() > 25) {
+                scene.add(b);
+                buildings.push(b);
+            }
+        }
+
+        // --- PLAYER & CAR ---
+        const player = new THREE.Group();
+        const pBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), new THREE.MeshPhongMaterial({color: 0x2980b9}));
+        pBody.position.y = 1;
+        player.add(pBody);
+        scene.add(player);
+
+        const car = new THREE.Group();
+        const carBody = new THREE.Mesh(new THREE.BoxGeometry(3, 1.2, 6), new THREE.MeshPhongMaterial({color: 0xc0392b}));
+        carBody.position.y = 0.8;
+        car.add(carBody);
+        car.position.set(15, 0, 15);
+        scene.add(car);
+
+        // --- SYSTEM LOGIC ---
+        const controls = new PointerLockControls(camera, document.body);
+        const mmCanvas = document.getElementById('mm-canvas');
+        const mmCtx = mmCanvas.getContext('2d');
+        mmCanvas.width = 160; mmCanvas.height = 160;
+
+        let inCar = false, keys = {};
+        
+        const setWeapon = (id) => {
+            document.querySelectorAll('.slot').forEach(s => s.classList.remove('active'));
+            document.getElementById('s'+id).classList.add('active');
+        };
+
+        document.addEventListener('click', () => controls.lock());
+        document.onkeydown = (e) => {
+            keys[e.code] = true;
+            if(e.code === 'Digit1') setWeapon(1);
+            if(e.code === 'Digit2') setWeapon(2);
+            if(e.code === 'Digit3') setWeapon(3);
+            if(e.code === 'KeyF') {
+                if(!inCar && player.position.distanceTo(car.position) < 8) inCar = true;
+                else if(inCar) inCar = false;
+            }
+        };
+        document.onkeyup = (e) => keys[e.code] = false;
+
+        function update() {
+            requestAnimationFrame(update);
+            if (controls.isLocked) {
+                const boundary = (MAP_SIZE / 2) - 10;
+                if (!inCar) {
+                    const speed = keys['ShiftLeft'] ? 0.4 : 0.2;
+                    if (keys['KeyW']) controls.moveForward(speed);
+                    if (keys['KeyS']) controls.moveForward(-speed);
+                    if (keys['KeyA']) controls.moveRight(-speed);
+                    if (keys['KeyD']) controls.moveRight(speed);
+                    
+                    player.position.copy(camera.position);
+                    player.position.y = 0;
+                    player.rotation.y = camera.rotation.y;
+                    camera.position.y = 3.5;
+                } else {
+                    if (keys['KeyW']) car.translateZ(0.7);
+                    if (keys['KeyS']) car.translateZ(-0.2);
+                    if (keys['KeyA']) car.rotation.y += 0.05;
+                    if (keys['KeyD']) car.rotation.y -= 0.05;
+                    
+                    camera.position.set(car.position.x, 12, car.position.z - 20);
+                    camera.lookAt(car.position);
+                }
+            }
+
+            // --- MINIMAP RENDER ---
+            mmCtx.fillStyle = '#2c3e50';
+            mmCtx.fillRect(0,0,160,160);
+            const px = inCar ? car.position.x : player.position.x;
+            const pz = inCar ? car.position.z : player.position.z;
+            
+            // Draw City Grid on Minimap
+            mmCtx.fillStyle = '#7f8c8d';
+            buildings.forEach(b => {
+                const bx = (b.position.x - px) * 0.4 + 80;
+                const bz = (b.position.z - pz) * 0.4 + 80;
+                mmCtx.fillRect(bx-4, bz-4, 8, 8);
+            });
+            // Player Dot
+            mmCtx.fillStyle = '#f1c40f';
+            mmCtx.beginPath(); mmCtx.arc(80, 80, 4, 0, Math.PI*2); mmCtx.fill();
+
+            renderer.render(scene, camera);
+        }
+        update();
+    </script>
+</body>
+</html>
